@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="payment-demo-port" content="3000"/>
+<title>Buy Me a Coffee</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="common.css"/>
+<style>
+.wrap{display:flex;flex-direction:column;align-items:center;width:100%;max-width:420px}
+.emoji{font-size:3rem;line-height:1;margin-bottom:12px}
+.price-row{display:flex;align-items:baseline;justify-content:center;gap:10px;margin-bottom:28px;flex-wrap:wrap}
+.price{font-size:1.85rem;font-weight:700;color:#3d2f26}.muted{font-size:.85rem;color:#8a7a72;font-weight:500}
+.btn-row{display:flex;flex-direction:column;gap:12px}
+button{font-family:Poppins,sans-serif;font-size:1rem;font-weight:600;padding:14px 20px;border:none;border-radius:12px;cursor:pointer;transition:transform .15s,box-shadow .15s}
+button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 20px rgba(0,0,0,.15)}
+button:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
+.bs{background:#635bff;color:#fff}.rz{background:#2d2d2d;color:#fff}
+#boot{max-width:420px;width:100%;margin-bottom:16px;padding:14px 16px;border-radius:12px;background:#ffebee;color:#b71c1c;font-size:.88rem;line-height:1.45;text-align:left;display:none}
+#boot.on{display:block}
+#stripe-modal{display:none;position:fixed;inset:0;z-index:10000;align-items:center;justify-content:center;padding:16px}
+#stripe-modal.open{display:flex}
+.stripe-bd{position:absolute;inset:0;border:0;padding:0;margin:0;width:100%;height:100%;background:rgba(15,15,20,.55);cursor:pointer}
+.stripe-panel{position:relative;z-index:1;width:100%;max-width:420px;max-height:calc(100vh - 32px);overflow:auto;background:#fff;border-radius:14px;box-shadow:0 24px 80px rgba(0,0,0,.28);text-align:left}
+.stripe-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;background:linear-gradient(135deg,#635bff,#5349e0);color:#fff}
+.stripe-hd h2{margin:0;font-size:1.05rem;font-weight:600}
+.stripe-x{flex-shrink:0;width:36px;height:36px;padding:0;border:none;border-radius:10px;background:rgba(255,255,255,.2);color:#fff;font-size:1.5rem;line-height:1;cursor:pointer}
+.stripe-x:hover{background:rgba(255,255,255,.3)}
+.stripe-bd,.stripe-x{font-family:inherit}
+.stripe-body{padding:22px 20px 24px}
+.amt{margin:0 0 18px;font-size:1.35rem;font-weight:700;color:#3d2f26}
+#s-load{margin:0;padding:12px 0;font-size:.95rem;color:#6b5a50}
+#s-form{display:none}#s-form.ready{display:block}
+#card-el{padding:12px 14px;border:1px solid #e5ddd4;border-radius:10px;background:#fffdfb;margin-bottom:16px}
+#s-pay{width:100%;background:#635bff;color:#fff}
+#s-err{margin:12px 0 0;font-size:.875rem;color:#c62828;min-height:1.25em}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div id="boot"></div>
+<div class="card">
+<div class="emoji" aria-hidden="true">☕</div>
+<h1>Buy Me a Coffee</h1>
+<p class="subtext">If you like my work, support me with a coffee!</p>
+<div class="price-row"><span class="price">₹499</span><span class="muted">= 1 coffee</span></div>
+<div class="btn-row">
+<button type="button" class="bs" id="btn-stripe">☕ Pay with Stripe</button>
+<button type="button" class="rz" id="btn-rzp">☕ Pay with Razorpay</button>
+</div>
+</div>
+</div>
+
+<div id="stripe-modal" aria-hidden="true">
+<button type="button" class="stripe-bd" id="stripe-bd" tabindex="-1" aria-label="Close"></button>
+<div class="stripe-panel" role="dialog" aria-modal="true" aria-labelledby="st">
+<div class="stripe-hd"><h2 id="st">Buy Me a Coffee — Stripe</h2><button type="button" class="stripe-x" id="stripe-x" aria-label="Close">&times;</button></div>
+<div class="stripe-body">
+<p class="amt">₹499 <span class="muted">· 1 coffee</span></p>
+<p id="s-load">Preparing secure checkout…</p>
+<div id="s-form"><div id="card-el"></div><button type="button" id="s-pay">Send ☕ ₹499</button><p id="s-err"></p></div>
+</div></div>
+</div>
+
+<script src="https://js.stripe.com/v3/"></script>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+(async()=>{
+const pm=document.querySelector('[name=payment-demo-port]');
+const dev=(pm&&pm.content||'3000').trim();
+const API=/^https?:/.test(location.protocol)?'':'http://localhost:'+dev;
+const $=id=>document.getElementById(id);
+const boot=$('boot'),modal=$('stripe-modal'),load=$('s-load'),form=$('s-form'),err=$('s-err'),mount=$('card-el');
+let stripe,cSec,card;
+
+const fail=m=>{boot.textContent=m;boot.classList.add('on');$('btn-stripe').disabled=$('btn-rzp').disabled=true};
+function openM(){modal.classList.add('open');modal.setAttribute('aria-hidden','false');document.body.style.overflow='hidden'}
+function closeM(goFail){
+modal.classList.remove('open');modal.setAttribute('aria-hidden','true');document.body.style.overflow='';
+load.style.display='';form.classList.remove('ready');err.textContent='';
+if(card){try{card.unmount()}catch(e){}card=null}
+mount.innerHTML='';cSec=null;
+if(goFail)location.href='failure.html';
+}
+['stripe-bd','stripe-x'].forEach(id=>$(id).addEventListener('click',()=>closeM(true)));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.classList.contains('open'))closeM(true)});
+
+let cfg;
+try{const r=await fetch(API+'/api/public-config');if(!r.ok)throw 0;cfg=await r.json()}
+catch{
+fail(location.protocol==='file:'
+?'Open via server: npm start → http://localhost:'+dev+'/ (not this file directly).'
+:'Run npm start and open http://localhost:'+dev+'/ (or your PORT).');
+return}
+
+const pk=(cfg.stripePublishableKey||'').trim(),rz=(cfg.razorpayKeyId||'').trim(),msgs=[];
+if(!pk){msgs.push('Add STRIPE_PUBLISHABLE_KEY (pk_test_…) to .env');$('btn-stripe').disabled=true}else stripe=Stripe(pk);
+if(!rz||rz.includes('your_key_here')){msgs.push('Set RAZORPAY_KEY_ID in .env');$('btn-rzp').disabled=true}
+if(msgs.length){boot.textContent=msgs.join('\n\n');boot.classList.add('on')}
+
+$('btn-stripe').onclick=async()=>{
+if(!stripe)return alert('Missing STRIPE_PUBLISHABLE_KEY in .env');
+openM();load.style.display='block';form.classList.remove('ready');err.textContent='';
+try{
+const r=await fetch(API+'/stripe/create-payment-intent',{method:'POST',headers:{'Content-Type':'application/json'}});
+const d=await r.json();if(!r.ok)throw new Error(d.error||'Payment start failed');
+cSec=d.clientSecret;mount.innerHTML='';card=stripe.elements().create('card');card.mount('#card-el');
+load.style.display='none';form.classList.add('ready');
+}catch(e){load.style.display='none';form.classList.add('ready');err.textContent=e.message}
+};
+$('s-pay').onclick=async()=>{
+err.textContent='';if(!cSec||!card)return err.textContent='Card form not ready';
+const {error}=await stripe.confirmCardPayment(cSec,{payment_method:{card}});
+error?err.textContent=error.message:location.href='success.html?method=stripe';
+};
+$('btn-rzp').onclick=async()=>{
+if(!rz)return;
+try{
+const r=await fetch(API+'/razorpay/create-order',{method:'POST',headers:{'Content-Type':'application/json'}});
+const o=await r.json();if(!r.ok)throw new Error(o.error||'Order failed');
+new Razorpay({key:rz,amount:o.amount,currency:o.currency,order_id:o.id,name:'Buy Me a Coffee',description:'Supporting your work ☕',
+handler:()=>location.href='success.html?method=razorpay',modal:{ondismiss:()=>location.href='failure.html'}}).open();
+}catch(e){alert(e.message)}
+};
+})();
+</script>
+</body>
+</html>

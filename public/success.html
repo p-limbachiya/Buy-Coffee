@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Thank you</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="common.css"/>
+</head>
+<body>
+<div class="card tight">
+<div class="big" aria-hidden="true">✅</div>
+<h1>Thank you so much! ☕</h1>
+<p class="subtext">Your coffee is on its way. You're awesome!</p>
+<p class="badge" id="method-badge"></p>
+<a class="btn btn-a" href="index.html">Go Back</a>
+</div>
+<script>
+const m=new URLSearchParams(location.search).get("method"),b=document.getElementById("method-badge");
+if(m==="stripe")b.textContent="Paid via Stripe";
+else if(m==="razorpay")b.textContent="Paid via Razorpay";
+else b.style.display="none";
+</script>
+</body>
+</html>
